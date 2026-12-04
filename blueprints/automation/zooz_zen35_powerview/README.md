@@ -278,7 +278,7 @@ The blueprint re-applies LED colors and turns button LEDs off on every HA start 
 
 **Scene not activating on button press**
 1. In **Developer Tools → States**, confirm the scene entity has the correct area and label assigned.
-2. In **Developer Tools → Events**, listen for `zwave_js_value_notification` and press the button to verify the event fires with `command_class_name: Central Scene`.
+2. In **Developer Tools → Events**, listen for `zwave_js_value_notification` and press the button to verify the event fires with `command_class: 91` (Central Scene), a `property_key` of `001` to `005`, and `value_raw: 0` for a single press.
 3. Confirm the automation is enabled.
 
 ---

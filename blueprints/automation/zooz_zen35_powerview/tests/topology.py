@@ -96,15 +96,15 @@ async def hass_topology(hass, mock_zwave_config_entry, sim_powerview_hub):
 
     # Retrieve the hub device created by the integration and set configuration_url
     # so the blueprint can extract the hub base URL via device_attr(..., 'configuration_url').
-    powerview_device = dev_reg.async_get_device(
-        identifiers={("hunterdouglas_powerview", "SIMHUB001")}
+    powerview_device = dev_reg.async_get_device_by_identifier(
+        ("hunterdouglas_powerview", "SIMHUB001"), pv_entry.entry_id
     )
     dev_reg.async_update_device(
         powerview_device.id,
         configuration_url=f"{sim_powerview_hub.url}/api/shades",
     )
-    powerview_device = dev_reg.async_get_device(
-        identifiers={("hunterdouglas_powerview", "SIMHUB001")}
+    powerview_device = dev_reg.async_get_device_by_identifier(
+        ("hunterdouglas_powerview", "SIMHUB001"), pv_entry.entry_id
     )
 
     # 7. Assign areas and labels to the PowerView scene entities.

@@ -2,6 +2,8 @@
 
 ## Setup
 
+Requires Python 3.14 or newer (current `pytest-homeassistant-custom-component` releases need it).
+
 ```bash
 python3 -m venv venv
 source venv/bin/activate

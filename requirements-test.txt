@@ -2,6 +2,6 @@
 # Install: pip install -r requirements-test.txt
 pytest>=7.0
 pytest-asyncio>=0.21.0
-pytest-homeassistant-custom-component>=0.13.316
-aiopvapi>=3.0    # required by hunterdouglas_powerview integration
+pytest-homeassistant-custom-component>=0.13.375  # HA 2026.10+; needs Python 3.14
+aiopvapi>=3.4.1  # match the hunterdouglas_powerview manifest of the HA version under test
 ruff>=0.9
