@@ -18,12 +18,15 @@ from .simulations import SimulatedPowerViewHub as Hub
 
 
 def _fire_button(hass, device_id, button_id):
+    # Mirror current Z-Wave JS events: label is "Button N", property_key is "00N".
+    key = button_id.removeprefix("Scene ")
     hass.bus.async_fire(
         "zwave_js_value_notification",
         {
             "device_id": device_id,
             "command_class_name": "Central Scene",
-            "label": button_id,
+            "label": f"Button {int(key)}",
+            "property_key": key,
             "value": "KeyPressed",
         },
     )
