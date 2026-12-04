@@ -91,7 +91,8 @@ trigger:
   - platform: event
     event_type: zwave_js_value_notification
     event_data:
-      command_class_name: Central Scene
+      # Match stable Z-Wave ids, not Z-Wave JS display names, which can be renamed.
+      command_class: 91  # Central Scene
       device_id: !input zen35_device
     id: button_press
   - platform: homeassistant
@@ -103,9 +104,11 @@ trigger:
 
 action:
   - variables:
-      # Z-Wave JS now labels Central Scene events "Button N"; property_key ("00N") is stable.
-      scene_id: "{{ 'Scene ' ~ trigger.event.data.property_key if trigger.platform == 'event' else '' }}"
-      scene_value: "{{ trigger.event.data.value if trigger.platform == 'event' else '' }}"
+      # Scene number from property_key ("001".."005"); the event's label is a display name
+      # that Z-Wave JS renamed from "Scene 00N" to "Button N" in v15.32.2.
+      scene_id: "{{ trigger.event.data.get('property_key') | int(0) if trigger.id == 'button_press' else 0 }}"
+      # Key attribute as the Z-Wave value: 0 = key pressed once (value_raw, not the "KeyPressed" label).
+      scene_value: "{{ trigger.event.data.get('value_raw', -1) if trigger.id == 'button_press' else -1 }}"
       area_id: "{{ device_attr(device_id, 'area_id') }}"
       # Entities in this area with each label (only when area exists)
       entities_fully_open: >
@@ -220,10 +223,10 @@ action:
                   value: "{{ 2 if (confirm_timeout > 0 or init_opted_in) else 3 }}"
 
 
-      # Button 1 (Scene 001) – Fully open
+      # Button 1 (scene 1) – Fully open
       - conditions:
-          - "{{ scene_id == 'Scene 001' }}"
-          - "{{ scene_value == 'KeyPressed' }}"
+          - "{{ scene_id == 1 }}"
+          - "{{ scene_value == 0 }}"
           - "{{ entities_fully_open | length > 0 }}"
         sequence:
           - service: scene.turn_on
@@ -270,10 +273,10 @@ action:
                   parameter: 2
                   value: 2
 
-      # Button 2 (Scene 002) – Partially open
+      # Button 2 (scene 2) – Partially open
       - conditions:
-          - "{{ scene_id == 'Scene 002' }}"
-          - "{{ scene_value == 'KeyPressed' }}"
+          - "{{ scene_id == 2 }}"
+          - "{{ scene_value == 0 }}"
           - "{{ entities_partially_open | length > 0 }}"
         sequence:
           - service: scene.turn_on
@@ -320,10 +323,10 @@ action:
                   parameter: 3
                   value: 2
 
-      # Button 3 (Scene 003) – Fully close
+      # Button 3 (scene 3) – Fully close
       - conditions:
-          - "{{ scene_id == 'Scene 003' }}"
-          - "{{ scene_value == 'KeyPressed' }}"
+          - "{{ scene_id == 3 }}"
+          - "{{ scene_value == 0 }}"
           - "{{ entities_fully_close | length > 0 }}"
         sequence:
           - service: scene.turn_on
@@ -370,10 +373,10 @@ action:
                   parameter: 4
                   value: 2
 
-      # Load button (Scene 005) – Confirm-mode LED flash only
+      # Load button (scene 5) – Confirm-mode LED flash only
       - conditions:
-          - "{{ scene_id == 'Scene 005' }}"
-          - "{{ scene_value == 'KeyPressed' }}"
+          - "{{ scene_id == 5 }}"
+          - "{{ scene_value == 0 }}"
           - "{{ confirm_timeout > 0 }}"
         sequence:
           - service: zwave_js.set_config_parameter
@@ -397,10 +400,10 @@ action:
               parameter: 1
               value: 2
 
-      # Button 4 (Scene 004) – Toggle PowerView scheduled events
+      # Button 4 (scene 4) – Toggle PowerView scheduled events
       - conditions:
-          - "{{ scene_id == 'Scene 004' }}"
-          - "{{ scene_value == 'KeyPressed' }}"
+          - "{{ scene_id == 4 }}"
+          - "{{ scene_value == 0 }}"
           - "{{ room_sched_ids | length > 0 }}"
         sequence:
           - variables:

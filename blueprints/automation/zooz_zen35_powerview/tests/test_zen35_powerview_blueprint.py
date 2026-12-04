@@ -17,17 +17,23 @@ from .conftest import LEDColor, LEDState, ZEN35Param
 from .simulations import SimulatedPowerViewHub as Hub
 
 
-def _fire_button(hass, device_id, button_id):
-    # Mirror current Z-Wave JS events: label is "Button N", property_key is "00N".
-    key = button_id.removeprefix("Scene ")
+def _fire_button(hass, device_id, button, key_value_raw=0, key_value="KeyPressed"):
+    """Fire a ZEN35 Central Scene event shaped like Z-Wave JS v15.32.2+ sends it.
+
+    button is the scene number (1-4 scene buttons, 5 the load button). The label is a
+    display name ("Button N"), so the blueprint must match property_key and value_raw.
+    """
     hass.bus.async_fire(
         "zwave_js_value_notification",
         {
             "device_id": device_id,
+            "command_class": 91,
             "command_class_name": "Central Scene",
-            "label": f"Button {int(key)}",
-            "property_key": key,
-            "value": "KeyPressed",
+            "label": "Switch Button" if button == 5 else f"Button {button}",
+            "property": "scene",
+            "property_key": f"{button:03d}",
+            "value": key_value,
+            "value_raw": key_value_raw,
         },
     )
 
@@ -36,7 +42,7 @@ def _fire_button(hass, device_id, button_id):
     "button_id, scene_id, expected_params",
     [
         (
-            "Scene 001",
+            1,
             Hub.SCENE_ID_OPEN,
             {
                 ZEN35Param.LED1_COLOR: LEDColor.WHITE,
@@ -46,7 +52,7 @@ def _fire_button(hass, device_id, button_id):
             },
         ),
         (
-            "Scene 002",
+            2,
             Hub.SCENE_ID_PARTIAL,
             {
                 ZEN35Param.LED2_COLOR: LEDColor.WHITE,
@@ -56,7 +62,7 @@ def _fire_button(hass, device_id, button_id):
             },
         ),
         (
-            "Scene 003",
+            3,
             Hub.SCENE_ID_CLOSED,
             {
                 ZEN35Param.LED3_COLOR: LEDColor.WHITE,
@@ -157,8 +163,35 @@ async def test_init_sets_led_colors(
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize(
+    "key_value_raw, key_value",
+    [(1, "KeyReleased"), (2, "KeyHeldDown"), (3, "KeyPressed2x")],
+    ids=["released", "held", "double-tap"],
+)
+async def test_non_single_press_does_nothing(
+    hass,
+    hass_topology,
+    load_blueprint,
+    sim_zen35,
+    sim_powerview_hub,
+    key_value_raw,
+    key_value,
+):
+    """Only a single press (value_raw 0) acts; release, hold and multi-tap are ignored."""
+    topology = hass_topology
+    await load_blueprint(topology.zen35_device, topology.labels)
+
+    _fire_button(hass, topology.zen35_device.id, 1, key_value_raw, key_value)
+    await hass.async_block_till_done()
+
+    assert not sim_powerview_hub._activated_scenes, \
+        f"{key_value}: no scene should be activated"
+    assert sim_zen35.total_calls == 0, \
+        f"{key_value}: no LED calls expected, got {sim_zen35.total_calls}"
+
+
+@pytest.mark.parametrize(
     "button_id",
-    ["Scene 001", "Scene 002", "Scene 003"],
+    [1, 2, 3],
     ids=["button1-no_open_label", "button2-no_partial_label", "button3-no_close_label"],
 )
 async def test_scene_button_no_matching_label_does_nothing(
@@ -190,9 +223,9 @@ async def test_scene_button_no_matching_label_does_nothing(
 @pytest.mark.parametrize(
     "button_id, lr_scene_id, kitchen_scene_id",
     [
-        ("Scene 001", Hub.SCENE_ID_OPEN, Hub.SCENE_ID_KITCHEN_OPEN),
-        ("Scene 002", Hub.SCENE_ID_PARTIAL, None),
-        ("Scene 003", Hub.SCENE_ID_CLOSED,  None),
+        (1, Hub.SCENE_ID_OPEN, Hub.SCENE_ID_KITCHEN_OPEN),
+        (2, Hub.SCENE_ID_PARTIAL, None),
+        (3, Hub.SCENE_ID_CLOSED,  None),
     ],
     ids=["button1-device_in_kitchen", "button2-device_in_kitchen", "button3-device_in_kitchen"],
 )
@@ -235,7 +268,7 @@ async def test_scene_with_right_label_but_wrong_area_is_not_activated(
 
 @pytest.mark.parametrize(
     "button_id",
-    ["Scene 001", "Scene 002", "Scene 003", "Scene 004", "Scene 005"],
+    [1, 2, 3, 4, 5],
     ids=["button1-no_area", "button2-no_area", "button3-no_area", "button4-no_area",
          "load-no_area"],
 )
@@ -264,7 +297,7 @@ async def test_button_does_nothing_when_device_has_no_area(
 
 @pytest.mark.parametrize(
     "button_id",
-    ["Scene 001", "Scene 002", "Scene 003"],
+    [1, 2, 3],
     ids=["button1", "button2", "button3"],
 )
 async def test_scene_buttons_do_not_affect_led4(
@@ -295,9 +328,9 @@ async def test_scene_buttons_do_not_affect_led4(
 @pytest.mark.parametrize(
     "button_id, scene_id, expected_color_param, expected_color",
     [
-        ("Scene 001", Hub.SCENE_ID_OPEN,    ZEN35Param.LED1_COLOR, LEDColor.BLUE),
-        ("Scene 002", Hub.SCENE_ID_PARTIAL, ZEN35Param.LED2_COLOR, LEDColor.GREEN),
-        ("Scene 003", Hub.SCENE_ID_CLOSED,  ZEN35Param.LED3_COLOR, LEDColor.YELLOW),
+        (1, Hub.SCENE_ID_OPEN,    ZEN35Param.LED1_COLOR, LEDColor.BLUE),
+        (2, Hub.SCENE_ID_PARTIAL, ZEN35Param.LED2_COLOR, LEDColor.GREEN),
+        (3, Hub.SCENE_ID_CLOSED,  ZEN35Param.LED3_COLOR, LEDColor.YELLOW),
     ],
     ids=["button1-rainbow-blue", "button2-rainbow-green", "button3-rainbow-yellow"],
 )
@@ -333,9 +366,9 @@ async def test_scene_button_rainbow_theme_sets_correct_color(
 @pytest.mark.parametrize(
     "button_id, active_mode_param, active_color_param",
     [
-        ("Scene 001", ZEN35Param.LED1_MODE, ZEN35Param.LED1_COLOR),
-        ("Scene 002", ZEN35Param.LED2_MODE, ZEN35Param.LED2_COLOR),
-        ("Scene 003", ZEN35Param.LED3_MODE, ZEN35Param.LED3_COLOR),
+        (1, ZEN35Param.LED1_MODE, ZEN35Param.LED1_COLOR),
+        (2, ZEN35Param.LED2_MODE, ZEN35Param.LED2_COLOR),
+        (3, ZEN35Param.LED3_MODE, ZEN35Param.LED3_COLOR),
     ],
     ids=["button1-confirm", "button2-confirm", "button3-confirm"],
 )
@@ -397,7 +430,7 @@ async def test_button4_confirm_mode_led_turns_off_after_timeout(
 
     await load_blueprint(topology.zen35_device, topology.labels, confirm_timeout=0.001)
 
-    _fire_button(hass, device_id, "Scene 004")
+    _fire_button(hass, device_id, 4)
     await hass.async_block_till_done()
 
     # LED4 color set once to signal the new state
@@ -410,7 +443,7 @@ async def test_button4_confirm_mode_led_turns_off_after_timeout(
 
 
 # ---------------------------------------------------------------------------
-# Load button (Scene 005)
+# Load button (scene 5)
 # ---------------------------------------------------------------------------
 
 async def test_load_button_confirm_mode_led_turns_on_then_off(
@@ -424,7 +457,7 @@ async def test_load_button_confirm_mode_led_turns_on_then_off(
     device_id = topology.zen35_device.id
     await load_blueprint(topology.zen35_device, topology.labels, confirm_timeout=0.001)
 
-    _fire_button(hass, device_id, "Scene 005")
+    _fire_button(hass, device_id, 5)
     await hass.async_block_till_done()
 
     assert sim_zen35.param_history(device_id, ZEN35Param.LOAD_MODE) == [
@@ -454,8 +487,8 @@ async def test_rapid_double_press_not_dropped(
     device_id = topology.zen35_device.id
     await load_blueprint(topology.zen35_device, topology.labels, confirm_timeout=0.001)
 
-    _fire_button(hass, device_id, "Scene 004")
-    _fire_button(hass, device_id, "Scene 004")
+    _fire_button(hass, device_id, 4)
+    _fire_button(hass, device_id, 4)
     await hass.async_block_till_done()
 
     # Hub ended disabled (both presses saw all-enabled and opted out)
@@ -487,9 +520,9 @@ async def test_scene_button_cancels_button4_confirm_flash(
     await load_blueprint(topology.zen35_device, topology.labels, confirm_timeout=0.001)
 
     # Button 4 starts its confirm sequence (opts out → red on, delay starts)
-    _fire_button(hass, device_id, "Scene 004")
+    _fire_button(hass, device_id, 4)
     # Immediately fire a scene button — mode: restart cancels button 4's delay
-    _fire_button(hass, device_id, "Scene 001")
+    _fire_button(hass, device_id, 1)
     await hass.async_block_till_done()
 
     # Scene button must have cancelled button 4's delay and turned LED4 off
@@ -507,7 +540,7 @@ async def test_load_button_persistent_mode_no_led_change(
     topology = hass_topology
     await load_blueprint(topology.zen35_device, topology.labels, confirm_timeout=0)
 
-    _fire_button(hass, topology.zen35_device.id, "Scene 005")
+    _fire_button(hass, topology.zen35_device.id, 5)
     await hass.async_block_till_done()
 
     assert sim_zen35.total_calls == 0, \
@@ -556,7 +589,7 @@ async def test_button4_powerview_toggles_scheduled_events(
 
     await load_blueprint(topology.zen35_device, topology.labels)
 
-    _fire_button(hass, device_id, "Scene 004")
+    _fire_button(hass, device_id, 4)
     await hass.async_block_till_done()
 
     # All three hub events updated via real HTTP PUT
@@ -740,7 +773,7 @@ async def test_button4_does_nothing_when_no_scheduled_event_ids(
 
     await load_blueprint(topology.zen35_device, topology.labels)
 
-    _fire_button(hass, device_id, "Scene 004")
+    _fire_button(hass, device_id, 4)
     await hass.async_block_till_done()
 
     assert sim_zen35.total_calls == 0, \
@@ -777,7 +810,7 @@ async def test_button4_does_nothing_when_powerview_not_integrated(
     labels = SimpleNamespace(open="dummy_open", partial="dummy_partial", closed="dummy_closed")
     await load_blueprint(device, labels)
 
-    _fire_button(hass, device.id, "Scene 004")
+    _fire_button(hass, device.id, 4)
     await hass.async_block_till_done()
 
     assert sim_zen35.total_calls == 0, \
@@ -811,9 +844,9 @@ async def test_rainbow_persistent_init_leds_all_on(
 @pytest.mark.parametrize(
     "button_id, active_param, others",
     [
-        ("Scene 001", ZEN35Param.LED1_MODE, [ZEN35Param.LED2_MODE, ZEN35Param.LED3_MODE]),
-        ("Scene 002", ZEN35Param.LED2_MODE, [ZEN35Param.LED1_MODE, ZEN35Param.LED3_MODE]),
-        ("Scene 003", ZEN35Param.LED3_MODE, [ZEN35Param.LED1_MODE, ZEN35Param.LED2_MODE]),
+        (1, ZEN35Param.LED1_MODE, [ZEN35Param.LED2_MODE, ZEN35Param.LED3_MODE]),
+        (2, ZEN35Param.LED2_MODE, [ZEN35Param.LED1_MODE, ZEN35Param.LED3_MODE]),
+        (3, ZEN35Param.LED3_MODE, [ZEN35Param.LED1_MODE, ZEN35Param.LED2_MODE]),
     ],
     ids=["button1-rainbow-persistent", "button2-rainbow-persistent", "button3-rainbow-persistent"],
 )
@@ -857,7 +890,7 @@ async def test_rainbow_persistent_button4_keeps_scene_leds_on(
 
     await load_blueprint(topology.zen35_device, topology.labels, led_theme="rainbow")
 
-    _fire_button(hass, device_id, "Scene 004")
+    _fire_button(hass, device_id, 4)
     await hass.async_block_till_done()
 
     assert sim_zen35.get_param(device_id, ZEN35Param.LED1_MODE) == LEDState.ON
@@ -882,7 +915,7 @@ async def test_rainbow_confirm_mode_leds_still_blink_and_off(
         led_theme="rainbow", confirm_timeout=0.001,
     )
 
-    _fire_button(hass, device_id, "Scene 001")
+    _fire_button(hass, device_id, 1)
     await hass.async_block_till_done()
 
     # After timeout, LED1 should be OFF (confirm mode, not persistent)
