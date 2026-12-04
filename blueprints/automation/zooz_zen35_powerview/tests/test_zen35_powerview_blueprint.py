@@ -8,7 +8,6 @@ runs a real HTTP server so the real ``hunterdouglas_powerview`` integration,
 tests assert on hub state (scene activations, scheduled event toggles) directly.
 """
 import pytest
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -707,28 +706,27 @@ async def test_init_triggered_by_homeassistant_start(
 ):
     """homeassistant.start trigger initializes LEDs when HA finishes starting up.
 
-    The homeassistant.start trigger only fires when home_assistant_start=True, which
-    HA sets only when automations are loaded while HA is still starting (CoreState.not_running).
-    We simulate this by briefly setting hass._state to not_running before loading the
-    automation, so the automation registers a listen_once for EVENT_HOMEASSISTANT_STARTED
-    instead of attaching triggers immediately. When we fire EVENT_HOMEASSISTANT_STARTED,
-    the triggers attach with home_assistant_start=True and the init branch runs.
+    The homeassistant.start trigger only fires if it is armed before
+    EVENT_HOMEASSISTANT_STARTED. An automation loaded while HA is not running arms its
+    triggers in a startup job, which HA runs between EVENT_HOMEASSISTANT_START and
+    EVENT_HOMEASSISTANT_STARTED. We load the automation with hass in
+    CoreState.not_running and then run HA's real startup sequence (hass.async_start),
+    so the trigger is armed and fires exactly as on a real restart.
     """
     topology = hass_topology
     device_id = topology.zen35_device.id
 
-    # Simulate HA not yet running — automation will defer trigger attachment
-    hass.state = CoreState.not_running
+    # Simulate HA not yet running — automation defers arming its triggers to startup
+    hass.set_state(CoreState.not_running)
     await load_blueprint(topology.zen35_device, topology.labels)
-    hass.state = CoreState.running
 
     # No params should be set yet — init hasn't run (homeassistant.start hasn't fired)
     assert sim_zen35.total_calls == 0, \
         "Init must not run before EVENT_HOMEASSISTANT_STARTED when loaded during startup"
 
-    # HA finishes starting → automation attaches triggers with home_assistant_start=True
+    # HA's real startup: START → startup jobs arm the triggers → STARTED
     # → homeassistant.start trigger fires → init branch runs
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_start()
     await hass.async_block_till_done()
 
     expected = {

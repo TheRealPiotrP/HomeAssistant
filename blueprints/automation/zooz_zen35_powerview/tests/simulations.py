@@ -132,6 +132,7 @@ class SimulatedPowerViewHub:
         app.router.add_get("/api/rooms",           self._handle_rooms)
         app.router.add_get("/api/scenes",          self._handle_scenes)
         app.router.add_get("/api/shades",          self._handle_shades)
+        app.router.add_get("/api/scenemembers",    self._handle_scene_members)
         app.router.add_get("/api/scheduledEvents", self._handle_scheduled_events_get)
         app.router.add_put("/api/scheduledEvents/{id}", self._handle_scheduled_events_put)
         app.router.add_route("*", "/{path_info:.*}", self._handle_unrecognized)
@@ -171,6 +172,11 @@ class SimulatedPowerViewHub:
 
     async def _handle_shades(self, request: web.Request) -> web.Response:
         return web.json_response({"shadeData": list(self._shades.values())})
+
+    async def _handle_scene_members(self, request: web.Request) -> web.Response:
+        # aiopvapi >= 3.4 fetches scene members on Gen 2 hubs while loading scenes.
+        # No simulated shades, so no scene has members.
+        return web.json_response({"sceneMemberIds": [], "sceneMemberData": []})
 
     async def _handle_scheduled_events_get(self, request: web.Request) -> web.Response:
         return web.json_response({"scheduledEventData": list(self._events.values())})
