@@ -15,7 +15,7 @@ on a real Gen2 hub. Not for main.
 
 ```bash
 cd /tmp && rm -rf pvtest && mkdir pvtest && cd pvtest \
-  && curl -sL https://codeload.github.com/TheRealPiotrP/HomeAssistant/tar.gz/COMMIT | tar -xz \
+  && curl -sL https://codeload.github.com/TheRealPiotrP/HomeAssistant/tar.gz/d3f83df8f90c5b8e2f6fd475a09b486d77cd390e | tar -xz \
   && mkdir -p /config/custom_components \
   && cp -r */pr-test/custom_components/hunterdouglas_powerview /config/custom_components/ \
   && ha core restart
