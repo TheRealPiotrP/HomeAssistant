@@ -1,0 +1,43 @@
+{
+  "domain": "hunterdouglas_powerview",
+  "name": "Hunter Douglas PowerView",
+  "categories": [
+    "blinds_curtains"
+  ],
+  "codeowners": [
+    "@bdraco",
+    "@kingy444"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
+  "dhcp": [
+    {
+      "registered_devices": true
+    },
+    {
+      "hostname": "hunter*",
+      "macaddress": "002674*"
+    }
+  ],
+  "documentation": "https://www.home-assistant.io/integrations/hunterdouglas_powerview",
+  "homekit": {
+    "models": [
+      "PowerView"
+    ]
+  },
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "loggers": [
+    "aiopvapi"
+  ],
+  "requirements": [
+    "aiopvapi==3.4.3"
+  ],
+  "zeroconf": [
+    "_powerview._tcp.local.",
+    "_PowerView-G3._tcp.local."
+  ],
+  "version": "2026.12.2.179126"
+}
