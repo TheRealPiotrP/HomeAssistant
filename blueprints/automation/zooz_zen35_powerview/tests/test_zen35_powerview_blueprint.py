@@ -3,14 +3,16 @@
 All services run against real HA components. ``SimulatedZEN35`` registers a
 real ``zwave_js.set_config_parameter`` service and stores parameter state so
 tests assert on LED state rather than call arguments. ``SimulatedPowerViewHub``
-runs a real HTTP server so the real ``hunterdouglas_powerview`` integration,
-``rest_command``, and the REST sensor all exercise their full network stack;
-tests assert on hub state (scene activations, scheduled event toggles) directly.
+runs a real HTTP server so the real ``hunterdouglas_powerview`` integration (scenes,
+and the schedule switches from home-assistant/core#179126) exercises its full
+network stack; tests assert on hub state (scene activations, scheduled event
+toggles) directly.
 """
 import pytest
 from homeassistant.core import CoreState
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from .conftest import LEDColor, LEDState, ZEN35Param
 from .simulations import SimulatedPowerViewHub as Hub
@@ -478,9 +480,8 @@ async def test_rapid_double_press_not_dropped(
     """A second press while the confirm delay is running must not be dropped.
 
     With mode: restart, the second press cancels the first run and starts fresh.
-    Both presses see the same initial hub state (sensor not refreshed between
-    them), so both opt out. Hub ends disabled and LED4 ends dark after the
-    second run's confirm timeout.
+    Both presses see the same initial switch states (all on), so both opt out.
+    Hub ends disabled and LED4 ends dark after the second run's confirm timeout.
     """
     topology = hass_topology
     device_id = topology.zen35_device.id
@@ -602,23 +603,23 @@ async def test_button4_powerview_toggles_scheduled_events(
     assert sim_zen35.get_param(device_id, ZEN35Param.LED4_MODE) == expected_led4
 
 
-async def test_init_sets_led4_from_powerview_sensor(
+async def test_init_sets_led4_from_schedule_switches(
     hass,
     hass_topology,
     load_blueprint,
     sim_zen35,
     sim_powerview_hub,
 ):
-    """On automation_reloaded with PowerView hub, LED4 reflects the sensor's enabled state.
+    """On automation_reloaded, LED4 reflects the room's schedule switches.
 
     When all events are disabled (opted out), LED4 should be ON (red).
-    Seeding the hub before load_blueprint is sufficient; load_blueprint injects
-    the sensor state directly from the hub.
+    Seeding the hub before load_blueprint is sufficient; load_blueprint refreshes
+    the schedule switches from the hub.
     """
     topology = hass_topology
     device_id = topology.zen35_device.id
 
-    # Seed hub with all disabled; load_blueprint will inject sensor state from hub.
+    # Seed hub with all disabled; load_blueprint refreshes the switches from the hub.
     sim_powerview_hub.seed_events([
         {"id": 48860, "enabled": False, "sceneId": 36156},
         {"id": 21095, "enabled": False, "sceneId": 16652},
@@ -648,7 +649,7 @@ async def test_init_sets_led4_off_when_powerview_enabled(
     _ = sim_powerview_hub
     topology = hass_topology
     device_id = topology.zen35_device.id
-    # Topology seeds hub with all enabled; REST sensor polled during topology setup.
+    # Topology seeds hub with all enabled; the switches read it during setup.
 
     await load_blueprint(topology.zen35_device, topology.labels)
 
@@ -748,26 +749,25 @@ async def test_init_triggered_by_homeassistant_start(
 # Button 4 edge cases
 # ---------------------------------------------------------------------------
 
-async def test_button4_does_nothing_when_no_scheduled_event_ids(
+async def test_button4_does_nothing_when_no_schedule_switches_in_area(
     hass,
     hass_topology,
     load_blueprint,
     sim_zen35,
     sim_powerview_hub,
 ):
-    """Button 4 is a no-op when no scene in the area has a scheduledEvent_id attribute."""
+    """Button 4 is a no-op when no PowerView schedule switch is in the ZEN35's area."""
     topology = hass_topology
     device_id = topology.zen35_device.id
 
-    # Strip scheduledEvent_id from all area scenes so room_sched_ids resolves to []
-    for entity_id in (
-        topology.entities.scene_open,
-        topology.entities.scene_partial,
-        topology.entities.scene_closed,
-    ):
-        state = hass.states.get(entity_id)
-        stripped = {k: v for k, v in state.attributes.items() if k != "scheduledEvent_id"}
-        hass.states.async_set(entity_id, state.state, stripped)
+    # Take the schedule switches out of the Living Room so room_schedules resolves to []
+    ent_reg = er.async_get(hass)
+    for event_id in (48860, 21095, 56009):
+        switch_id = ent_reg.async_get_entity_id(
+            "switch", "hunterdouglas_powerview", f"SIMHUB001_{event_id}"
+        )
+        ent_reg.async_update_entity(switch_id, area_id=None)
+    await hass.async_block_till_done()
 
     await load_blueprint(topology.zen35_device, topology.labels)
 
@@ -775,7 +775,7 @@ async def test_button4_does_nothing_when_no_scheduled_event_ids(
     await hass.async_block_till_done()
 
     assert sim_zen35.total_calls == 0, \
-        "No LED calls expected when no scheduled event IDs exist in the area"
+        "No LED calls expected when no schedule switch is in the area"
     for event_id in (48860, 21095, 56009):
         assert sim_powerview_hub.get_event(event_id)["enabled"] is True, \
             f"event {event_id}: must remain unchanged when button 4 is a no-op"
@@ -787,10 +787,10 @@ async def test_button4_does_nothing_when_powerview_not_integrated(
     load_blueprint,
     sim_zen35,
 ):
-    """Button 4 is a no-op when the PowerView integration is not loaded (hub_url is empty).
+    """Button 4 is a no-op when the PowerView integration is not loaded.
 
-    Without hunterdouglas_powerview loaded, integration_entities() returns [] and
-    hub_url resolves to '', so room_sched_ids is [] and button 4's condition fails.
+    Without hunterdouglas_powerview loaded, integration_entities() returns [], so
+    room_schedules is [] and button 4's condition fails.
     """
     from types import SimpleNamespace
 

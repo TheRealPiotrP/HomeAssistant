@@ -36,7 +36,7 @@ pytest -k "test_button_1_opens_scene" -v
 
 **Assert on simulation state, not call arguments.** After firing a Z-Wave event, assert on what the simulated hardware observed (which scenes activated, which scheduled events toggled, which LED parameters were set) rather than inspecting mock call counts or arguments.
 
-**Inject state directly to avoid timing races.** Use `hass.states.async_set` to seed sensor state rather than relying on REST sensor polling. Async polling timing is non-deterministic and will cause flaky tests.
+**Inject state directly to avoid timing races.** Use `hass.states.async_set` to seed sensor state rather than relying on polling; for the PowerView schedule switches, seed the sim hub and call `refresh_schedules(hass)`. Async polling timing is non-deterministic and will cause flaky tests.
 
 ## Workflow
 
@@ -56,4 +56,4 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for full architecture documentation.
 - Each blueprint lives in `blueprints/automation/<name>/` with `<name>.yaml`, `tests/conftest.py`, `tests/topology.py`, `tests/simulations.py`, and `tests/test_*.py`
 - Tests use real HA integrations and a real aiohttp HTTP server — no mocks
 - Fixture chain: `hass_topology` → `load_blueprint` → test assertions
-- `hass_topology` sets `configuration_url` on the hub device manually (the real integration does not set it)
+- Until home-assistant/core#179126 ships, tests load its `hunterdouglas_powerview` (with schedule switches) from `pr-test/` as a custom integration; `hass_topology` puts the schedule switches in the room's area

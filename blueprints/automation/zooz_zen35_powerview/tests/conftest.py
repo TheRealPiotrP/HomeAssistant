@@ -1,5 +1,6 @@
 """Local fixtures for the ZEN35 PowerView blueprint tests."""
 import shutil
+import sys
 from collections.abc import AsyncGenerator, Generator
 from enum import IntEnum
 from pathlib import Path
@@ -10,6 +11,18 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.setup import async_setup_component
 
 from .simulations import SimulatedPowerViewHub, SimulatedZEN35
+from .topology import PV_ENTRY_ID
+
+# Until home-assistant/core#179126 ships, load its hunterdouglas_powerview (with
+# schedule switches) from pr-test/ as a custom integration overriding the built-in one.
+PR_CUSTOM_COMPONENTS = str(Path(__file__).resolve().parents[4] / "pr-test" / "custom_components")
+
+async def refresh_schedules(hass) -> None:
+    """Make the schedule switches read the sim hub now, instead of waiting for the poll."""
+    entry = hass.config_entries.async_get_entry(PV_ENTRY_ID)
+    if entry is not None and getattr(entry, "runtime_data", None) is not None:
+        await entry.runtime_data.schedule_coordinator.async_refresh()
+        await hass.async_block_till_done()
 
 
 class ZEN35Param(IntEnum):
@@ -49,6 +62,15 @@ BLUEPRINT_PATH = "zooz_zen35_powerview/zooz_zen35_powerview.yaml"
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     _ = enable_custom_integrations
+    # Some harnesses ship their own custom_components package; add ours to it, or
+    # make ours importable when there is none.
+    try:
+        import custom_components
+    except ImportError:
+        sys.path.insert(0, str(Path(PR_CUSTOM_COMPONENTS).parent))
+        import custom_components
+    if PR_CUSTOM_COMPONENTS not in custom_components.__path__:
+        custom_components.__path__.append(PR_CUSTOM_COMPONENTS)
     yield
 
 
@@ -117,6 +139,8 @@ def load_blueprint(hass, copy_blueprint_to_config, sim_powerview_hub):
         led_theme="default",
         confirm_timeout=0,
     ):
+        # Pick up any hub state a test seeded before loading the blueprint.
+        await refresh_schedules(hass)
         inputs = {
             "zen35_device": device.id,
             "label_fully_open": labels.open,
@@ -138,19 +162,5 @@ def load_blueprint(hass, copy_blueprint_to_config, sim_powerview_hub):
             },
         )
         await hass.async_block_till_done()
-        # Inject sensor state and drain any tasks it triggers, then re-inject
-        # so the state is guaranteed fresh with no pending tasks ahead of it.
-        events = list(sim_powerview_hub._events.values())
-        hass.states.async_set(
-            "sensor.powerview_scheduled_events",
-            str(len(events)),
-            {"scheduledEventData": events},
-        )
-        await hass.async_block_till_done()
-        hass.states.async_set(
-            "sensor.powerview_scheduled_events",
-            str(len(events)),
-            {"scheduledEventData": events},
-        )
 
     return _load

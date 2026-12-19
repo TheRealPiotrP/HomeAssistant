@@ -19,3 +19,6 @@ venv/
 
 # Misc
 *.egg-info/
+
+# Config dir the pytest-homeassistant harness writes during tests
+tests/testing_config/

@@ -17,7 +17,8 @@ from homeassistant.helpers import (
 from homeassistant.helpers import (
     label_registry as lr,
 )
-from homeassistant.setup import async_setup_component
+
+PV_ENTRY_ID = "test-powerview"
 
 Topology = namedtuple("Topology", ["zen35_device", "areas", "labels", "entities"])
 Areas = namedtuple("Areas", ["living_room", "kitchen"])
@@ -42,8 +43,8 @@ async def hass_topology(hass, mock_zwave_config_entry, sim_powerview_hub):
     - The real ``hunterdouglas_powerview`` integration is loaded against the
       SimulatedPowerViewHub, creating real scene entities. Activating them makes
       actual HTTP calls to the sim hub, which records the activation.
-    - rest_command.powerview_set_scheduled_event makes actual HTTP PUT calls to the sim hub.
-    - sensor.powerview_scheduled_events is a real REST sensor polling the hub.
+    - The integration's schedule switches (home-assistant/core#179126) read and
+      write the sim hub's scheduled events over HTTP.
     - "Noise" entities (wrong area, or no label) verify discovery is precise.
     """
     area_reg = ar.async_get(hass)
@@ -78,12 +79,12 @@ async def hass_topology(hass, mock_zwave_config_entry, sim_powerview_hub):
     #    by actual HTTP calls to SimulatedPowerViewHub.
     pv_entry = ConfigEntry(
         version=1,
-        minor_version=1,
+        minor_version=2,  # current config entry version; skips the int→str id migration
         domain="hunterdouglas_powerview",
         title="PowerView Hub",
         data={CONF_HOST: sim_powerview_hub.url.removeprefix("http://"), CONF_API_VERSION: 2},
         options={},
-        entry_id="test-powerview",
+        entry_id=PV_ENTRY_ID,
         state=ConfigEntryState.NOT_LOADED,
         source="user",
         unique_id="SIMHUB001",
@@ -93,19 +94,6 @@ async def hass_topology(hass, mock_zwave_config_entry, sim_powerview_hub):
     hass.config_entries._entries[pv_entry.entry_id] = pv_entry
     await hass.config_entries.async_setup(pv_entry.entry_id)
     await hass.async_block_till_done()
-
-    # Retrieve the hub device created by the integration and set configuration_url
-    # so the blueprint can extract the hub base URL via device_attr(..., 'configuration_url').
-    powerview_device = dev_reg.async_get_device_by_identifier(
-        ("hunterdouglas_powerview", "SIMHUB001"), pv_entry.entry_id
-    )
-    dev_reg.async_update_device(
-        powerview_device.id,
-        configuration_url=f"{sim_powerview_hub.url}/api/shades",
-    )
-    powerview_device = dev_reg.async_get_device_by_identifier(
-        ("hunterdouglas_powerview", "SIMHUB001"), pv_entry.entry_id
-    )
 
     # 7. Assign areas and labels to the PowerView scene entities.
     scene_open_entry    = ent_reg.async_get("scene.open")
@@ -141,50 +129,15 @@ async def hass_topology(hass, mock_zwave_config_entry, sim_powerview_hub):
     )
     await hass.async_block_till_done()
 
-    # 8. Inject scheduledEvent_id attribute onto scene states.
-    #    The blueprint reads state_attr(entity, 'scheduledEvent_id') to find which
-    #    scheduled event corresponds to each scene, replacing the old label approach.
-    sched_event_by_entity = {
-        scene_open_entry.entity_id:    48860,
-        scene_partial_entry.entity_id: 21095,
-        scene_closed_entry.entity_id:  56009,
-    }
-    for entity_id, event_id in sched_event_by_entity.items():
-        state = hass.states.get(entity_id)
-        if state:
-            hass.states.async_set(
-                entity_id,
-                state.state,
-                {**state.attributes, "scheduledEvent_id": event_id},
-            )
-
-    # 9. Set up real rest_command for PowerView scheduled event control.
-    await async_setup_component(
-        hass,
-        "rest_command",
-        {
-            "rest_command": {
-                "powerview_set_scheduled_event": {
-                    "url": "{{ hub }}/api/scheduledEvents/{{ id }}",
-                    "method": "PUT",
-                    "content_type": "application/json",
-                    "payload": '{"scheduledEvent": {"enabled": {{ enabled }}}}',
-                }
-            }
-        },
-    )
+    # 8. Put the Living Room schedule switches in the Living Room area, as a user
+    #    would. The integration attaches them to the hub device, which has no area.
+    for event_id in (48860, 21095, 56009):
+        switch_id = ent_reg.async_get_entity_id(
+            "switch", "hunterdouglas_powerview", f"SIMHUB001_{event_id}"
+        )
+        assert switch_id is not None, f"no schedule switch for event {event_id}"
+        ent_reg.async_update_entity(switch_id, area_id=areas.living_room.id)
     await hass.async_block_till_done()
-
-    # 10. Inject the initial scheduled-event sensor state directly into the HA
-    #     state machine. Direct injection avoids HTTP polling timing races:
-    #     async_block_till_done() can trigger background REST sensor scans
-    #     that overwrite state — a directly-set state is immune to this.
-    events = list(sim_powerview_hub._events.values())
-    hass.states.async_set(
-        "sensor.powerview_scheduled_events",
-        str(len(events)),
-        {"scheduledEventData": events},
-    )
 
     return Topology(
         zen35_device=device,

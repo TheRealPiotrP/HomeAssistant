@@ -58,16 +58,16 @@ HA normalizes label IDs by replacing `.` with `_` (e.g. `powerview.scenes.open` 
 
 **Simulations** (`simulations.py`):
 - `SimulatedZEN35`: registers a real `zwave_js.set_config_parameter` HA service and records all calls for assertion
-- `SimulatedPowerViewHub`: runs a real aiohttp HTTP server on 127.0.0.1 implementing the Gen 2 PowerView REST API (`/api/scenes`, `/api/scheduledEvents`, etc.), tracks scene activations and event state
+- `SimulatedPowerViewHub`: runs a real aiohttp HTTP server on 127.0.0.1 implementing the Gen 2 PowerView REST API (`/api/scenes`, `/api/scheduledevents`, etc.), tracks scene activations and event state
 
 **Topology** (`topology.py`): The `hass_topology` fixture sets up a realistic HA environment:
 - Two areas (Living Room, Kitchen), three scene labels
 - One ZEN35 device in Living Room
 - Real `hunterdouglas_powerview` integration loaded against `SimulatedPowerViewHub`, creating real scene entities
-- REST sensor polling the sim hub for scheduled event state
+- PowerView schedule switches (home-assistant/core#179126, loaded from `pr-test/`) reading and writing the sim hub's scheduled events
 - `rest_command.powerview_set_scheduled_event` wired to the sim hub
 - Two "noise" entities (wrong area, or no label) to verify discovery precision
-- The `configuration_url` of the hub device is set manually after integration load (the real integration does not set it)
+- The schedule switches are put in the room's area after integration load (the integration attaches them to the hub device, which has no area)
 
 **Tests** (`test_zen35_powerview_blueprint.py`): Fire real Z-Wave events into HA and assert on simulation state — hub scene activations, scheduled event enabled/disabled, and LED parameter values — rather than on service call arguments.
 
@@ -75,12 +75,12 @@ HA normalizes label IDs by replacing `.` with `_` (e.g. `powerview.scenes.open` 
 
 - **Use real integrations, not mocks.** Tests run the actual `hunterdouglas_powerview` integration, real HA service dispatch, and a real aiohttp HTTP server. Do not mock services or HTTP calls.
 - **Assert on simulation state, not call arguments.** Assert on what the simulated hardware observed, not on mock call counts or arguments.
-- **Inject state directly to avoid timing races.** Use `hass.states.async_set` to seed sensor state rather than relying on REST sensor polling.
+- **Inject state directly to avoid timing races.** Use `hass.states.async_set` to seed sensor state rather than relying on polling; for the schedule switches, seed the sim hub and call `refresh_schedules(hass)`.
 
 ### Key Fixture Chain
 
 `hass_topology` → `load_blueprint` → test assertions
 
-- `hass_topology` sets up areas, labels, devices, real integration, REST sensor
+- `hass_topology` sets up areas, labels, devices, real integration, schedule switch areas
 - `load_blueprint` copies the blueprint YAML and registers an automation with specific label inputs
 - Tests fire events and assert on `SimulatedZEN35` and `SimulatedPowerViewHub` state

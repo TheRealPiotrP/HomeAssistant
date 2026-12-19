@@ -1,7 +1,5 @@
 # Test dependencies for ZEN35 PowerView blueprint tests
 # Install: pip install -r requirements-test.txt
-pytest>=7.0
-pytest-asyncio>=0.21.0
-pytest-homeassistant-custom-component>=0.13.375  # HA 2026.10+; needs Python 3.14
-aiopvapi>=3.4.1  # match the hunterdouglas_powerview manifest of the HA version under test
+pytest-homeassistant==2026.12.2  # HA's own test harness; pins homeassistant 2026.12.2; needs Python 3.14
+aiopvapi>=3.4.3  # what home-assistant/core#179126 (loaded from pr-test/) requires
 ruff>=0.9

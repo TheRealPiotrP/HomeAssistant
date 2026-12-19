@@ -2,7 +2,9 @@
 
 Temporary custom-component copy of the `hunterdouglas_powerview` integration for
 testing [home-assistant/core#179126](https://github.com/home-assistant/core/pull/179126)
-on a real Gen2 hub. Not for main.
+on a real Gen2 hub. The blueprint tests also load it from here (see
+`blueprints/automation/zooz_zen35_powerview/tests/conftest.py`). Delete this folder
+and that loader once #179126 ships in a Home Assistant release.
 
 - Code: the PR head `7aceb637` merged into core `dev` (merge ref `dc212319`), unchanged.
 - Added for custom-component loading only: `"version"` in `manifest.json` and

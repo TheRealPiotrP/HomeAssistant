@@ -68,9 +68,9 @@ class SimulatedPowerViewHub:
     """Simulates a Hunter Douglas PowerView Gen 2 hub REST API.
 
     Runs a real aiohttp HTTP server on 127.0.0.1 (allowed by pytest-socket).
-    The real ``hunterdouglas_powerview`` integration, ``rest_command``, and the
-    ``rest`` sensor platform all hit real HTTP, so the full request/response
-    stack is exercised. Tests inspect hub state directly.
+    The real ``hunterdouglas_powerview`` integration (scenes and schedule
+    switches) hits real HTTP, so the full request/response stack is exercised.
+    Tests inspect hub state directly.
     """
 
     # Scene IDs for the three controllable scenes (Living Room)
@@ -107,9 +107,18 @@ class SimulatedPowerViewHub:
         self._shades: dict[int, dict] = {}
         self._activated_scenes: list[int] = []
 
+    # Gen 2 schedule fields the hub reports besides {id, enabled, sceneId}:
+    # weekdays at 7:00 AM, clock-time event.
+    EVENT_DEFAULTS: dict = {
+        "eventType": 0, "hour": 7, "minute": 0,
+        "daySunday": False, "dayMonday": True, "dayTuesday": True,
+        "dayWednesday": True, "dayThursday": True, "dayFriday": True,
+        "daySaturday": False,
+    }
+
     def seed_events(self, events: list[dict]) -> None:
         """Set scheduled event state. Each dict: {id, enabled, sceneId}."""
-        self._events = {int(e["id"]): dict(e) for e in events}
+        self._events = {int(e["id"]): {**self.EVENT_DEFAULTS, **e} for e in events}
 
     def scene_was_activated(self, scene_id: int) -> bool:
         """Return True if scene.turn_on was called for this scene ID."""
@@ -133,8 +142,9 @@ class SimulatedPowerViewHub:
         app.router.add_get("/api/scenes",          self._handle_scenes)
         app.router.add_get("/api/shades",          self._handle_shades)
         app.router.add_get("/api/scenemembers",    self._handle_scene_members)
-        app.router.add_get("/api/scheduledEvents", self._handle_scheduled_events_get)
-        app.router.add_put("/api/scheduledEvents/{id}", self._handle_scheduled_events_put)
+        # aiopvapi uses the lowercase path for Gen 2 scheduled events.
+        app.router.add_get("/api/scheduledevents", self._handle_scheduled_events_get)
+        app.router.add_put("/api/scheduledevents/{id}", self._handle_scheduled_events_put)
         app.router.add_route("*", "/{path_info:.*}", self._handle_unrecognized)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
