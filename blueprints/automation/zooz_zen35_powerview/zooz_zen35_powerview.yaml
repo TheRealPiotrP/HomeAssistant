@@ -96,12 +96,16 @@ trigger:
       command_class: 91  # Central Scene
       device_id: !input zen35_device
     id: button_press
-  # LED settings live in the ZEN35 and survive reloads, so re-apply them only on an
-  # HA start. Saving any automation reloads them all, which used to rewrite every
-  # ZEN35's LEDs. After changing this automation's theme, use "Run actions" instead.
+  # LED settings live in the ZEN35 and survive reloads. Saving any automation reloads
+  # them all; re-applying on every reload made every ZEN35 flash. So re-apply on an
+  # HA start, and on a reload only when this automation was just created or changed
+  # (see the init condition below).
   - platform: homeassistant
     event: start
     id: init
+  - platform: event
+    event_type: automation_reloaded
+    id: reload
 
 action:
   - variables:
@@ -137,14 +141,21 @@ action:
            room_schedules | reject('is_state', 'on') | list | length == 0 }}
 
   - choose:
-      # Initialization: apply theme colors and LED states.
-      # HA start, or "Run actions" (a manual run has no trigger platform)
-      - conditions: "{{ trigger.get('id') == 'init' or trigger.get('platform') is none }}"
+      # Initialization: apply theme colors and LED states. Runs on an HA start, on
+      # "Run actions" (a manual run has no trigger platform), and on a reload that
+      # re-created this automation: a changed automation gets a new entity, so its
+      # state changed moments ago, while an unchanged one keeps its old state.
+      - conditions: >
+          {{ trigger.get('id') == 'init' or trigger.get('platform') is none or
+             (trigger.get('id') == 'reload' and
+              (now() - as_datetime(this.last_changed)).total_seconds() < 60) }}
         sequence:
+          # Keep going if one write fails, so the rest of the LEDs still get set.
           - repeat:
               for_each: [6, 7, 8, 9, 10]
               sequence:
                 - service: zwave_js.set_config_parameter
+                  continue_on_error: true
                   target:
                     device_id: "{{ device_id }}"
                   data:
@@ -155,6 +166,7 @@ action:
               for_each: [2, 3, 4]
               sequence:
                 - service: zwave_js.set_config_parameter
+                  continue_on_error: true
                   target:
                     device_id: "{{ device_id }}"
                   data:
@@ -163,6 +175,7 @@ action:
           - if: "{{ room_schedules | length > 0 }}"
             then:
               - service: zwave_js.set_config_parameter
+                continue_on_error: true
                 target:
                   device_id: "{{ device_id }}"
                 data:

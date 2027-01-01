@@ -149,18 +149,17 @@ def load_blueprint(hass, copy_blueprint_to_config, sim_powerview_hub):
             "led_theme": led_theme,
             "confirm_timeout": confirm_timeout,
         }
-        assert await async_setup_component(
-            hass,
-            automation.DOMAIN,
-            {
-                automation.DOMAIN: {
-                    "use_blueprint": {
-                        "path": BLUEPRINT_PATH,
-                        "input": inputs,
-                    }
-                }
+        config = {
+            "id": "zen35_powerview_test",
+            "use_blueprint": {
+                "path": BLUEPRINT_PATH,
+                "input": inputs,
             },
+        }
+        assert await async_setup_component(
+            hass, automation.DOMAIN, {automation.DOMAIN: config}
         )
         await hass.async_block_till_done()
+        return config
 
     return _load
