@@ -16,6 +16,14 @@ from .conftest import LEDColor, LEDState, ZEN35Param
 from .simulations import SimulatedPowerViewHub as Hub
 
 
+async def _run_actions(hass):
+    """Run the blueprint automation by hand, as "Run actions" in the HA UI does."""
+    (entity_id,) = hass.states.async_entity_ids("automation")
+    await hass.services.async_call(
+        "automation", "trigger", {"entity_id": entity_id}, blocking=True
+    )
+
+
 def _fire_button(hass, device_id, button, key_value_raw=0, key_value="KeyPressed"):
     """Fire a ZEN35 Central Scene event shaped like Z-Wave JS v15.32.2+ sends it.
 
@@ -144,12 +152,12 @@ async def test_init_sets_led_colors(
     led_theme,
     expected_colors,
 ):
-    """On automation_reloaded, all LED color parameters are set to the theme."""
+    """On "Run actions", all LED color parameters are set to the theme."""
     topology = hass_topology
     device_id = topology.zen35_device.id
     await load_blueprint(topology.zen35_device, topology.labels, led_theme=led_theme)
 
-    hass.bus.async_fire("automation_reloaded")
+    await _run_actions(hass)
     await hass.async_block_till_done()
 
     for param, value in expected_colors.items():
@@ -609,7 +617,7 @@ async def test_init_sets_led4_from_powerview_sensor(
     sim_zen35,
     sim_powerview_hub,
 ):
-    """On automation_reloaded with PowerView hub, LED4 reflects the sensor's enabled state.
+    """On "Run actions" with PowerView hub, LED4 reflects the sensor's enabled state.
 
     When all events are disabled (opted out), LED4 should be ON (red).
     Seeding the hub before load_blueprint is sufficient; load_blueprint injects
@@ -627,7 +635,7 @@ async def test_init_sets_led4_from_powerview_sensor(
 
     await load_blueprint(topology.zen35_device, topology.labels)
 
-    hass.bus.async_fire("automation_reloaded")
+    await _run_actions(hass)
     await hass.async_block_till_done()
 
     assert sim_zen35.get_param(device_id, ZEN35Param.LED4_MODE) == LEDState.ON, \
@@ -644,7 +652,7 @@ async def test_init_sets_led4_off_when_powerview_enabled(
     sim_zen35,
     sim_powerview_hub,
 ):
-    """On automation_reloaded with PowerView hub, LED4 is OFF when all events are enabled."""
+    """On "Run actions" with PowerView hub, LED4 is OFF when all events are enabled."""
     _ = sim_powerview_hub
     topology = hass_topology
     device_id = topology.zen35_device.id
@@ -652,7 +660,7 @@ async def test_init_sets_led4_off_when_powerview_enabled(
 
     await load_blueprint(topology.zen35_device, topology.labels)
 
-    hass.bus.async_fire("automation_reloaded")
+    await _run_actions(hass)
     await hass.async_block_till_done()
 
     assert sim_zen35.get_param(device_id, ZEN35Param.LED4_MODE) == LEDState.OFF, \
@@ -687,11 +695,31 @@ async def test_init_led4_always_off_in_confirm_mode(
 
     await load_blueprint(topology.zen35_device, topology.labels, confirm_timeout=0.001)
 
-    hass.bus.async_fire("automation_reloaded")
+    await _run_actions(hass)
     await hass.async_block_till_done()
 
     assert sim_zen35.get_param(device_id, ZEN35Param.LED4_MODE) == LEDState.OFF, \
         "LED4 must be OFF after init in confirm mode, even when events are disabled"
+
+
+async def test_automation_reload_does_not_rewrite_leds(
+    hass,
+    hass_topology,
+    load_blueprint,
+    sim_zen35,
+):
+    """Saving any automation reloads them all; that must not rewrite ZEN35 LED settings.
+
+    The settings live in the ZEN35 and survive a reload. Rewriting them on every
+    reload made every ZEN35 in the house flash each time an automation was saved.
+    """
+    topology = hass_topology
+    await load_blueprint(topology.zen35_device, topology.labels)
+
+    hass.bus.async_fire("automation_reloaded")
+    await hass.async_block_till_done()
+
+    assert sim_zen35.total_calls == 0, "automation_reloaded must not write ZEN35 parameters"
 
 
 # ---------------------------------------------------------------------------
@@ -831,7 +859,7 @@ async def test_rainbow_persistent_init_leds_all_on(
 
     await load_blueprint(topology.zen35_device, topology.labels, led_theme="rainbow")
 
-    hass.bus.async_fire("automation_reloaded")
+    await _run_actions(hass)
     await hass.async_block_till_done()
 
     assert sim_zen35.get_param(device_id, ZEN35Param.LED1_MODE) == LEDState.ON

@@ -95,20 +95,20 @@ trigger:
       command_class: 91  # Central Scene
       device_id: !input zen35_device
     id: button_press
+  # LED settings live in the ZEN35 and survive reloads, so re-apply them only on an
+  # HA start. Saving any automation reloads them all, which used to rewrite every
+  # ZEN35's LEDs. After changing this automation's theme, use "Run actions" instead.
   - platform: homeassistant
     event: start
-    id: init
-  - platform: event
-    event_type: automation_reloaded
     id: init
 
 action:
   - variables:
       # Scene number from property_key ("001".."005"); the event's label is a display name
       # that Z-Wave JS renamed from "Scene 00N" to "Button N" in v15.32.2.
-      scene_id: "{{ trigger.event.data.get('property_key') | int(0) if trigger.id == 'button_press' else 0 }}"
+      scene_id: "{{ trigger.event.data.get('property_key') | int(0) if trigger.get('id') == 'button_press' else 0 }}"
       # Key attribute as the Z-Wave value: 0 = key pressed once (value_raw, not the "KeyPressed" label).
-      scene_value: "{{ trigger.event.data.get('value_raw', -1) if trigger.id == 'button_press' else -1 }}"
+      scene_value: "{{ trigger.event.data.get('value_raw', -1) if trigger.get('id') == 'button_press' else -1 }}"
       area_id: "{{ device_attr(device_id, 'area_id') }}"
       # Entities in this area with each label (only when area exists)
       entities_fully_open: >
@@ -154,7 +154,8 @@ action:
 
   - choose:
       # Initialization: apply theme colors to all LEDs
-      - conditions: "{{ trigger.id == 'init' }}"
+      # HA start, or "Run actions" (a manual run has no trigger platform)
+      - conditions: "{{ trigger.get('id') == 'init' or trigger.get('platform') is none }}"
         sequence:
           - service: zwave_js.set_config_parameter
             target:
