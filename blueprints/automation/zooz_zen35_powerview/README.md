@@ -135,7 +135,7 @@ Fill in the inputs:
 | **LED Color Theme** | Color of scene button LEDs | Default (white) |
 | **Confirm Timeout** | Seconds the active LED stays lit (0 = permanent) | `0` |
 
-Save the automation. The blueprint initializes the ZEN35 LEDs immediately on the next HA start or automation reload.
+Save the automation, then open its three-dot menu and choose **Run actions** to apply the LED theme now. The blueprint also re-applies it on every HA start. Saving or reloading automations does not touch the LEDs, because the ZEN35 keeps its LED settings.
 
 > **One automation per room.** Each ZEN35 gets its own automation instance. All rooms can share the same label IDs — the area filter keeps them isolated.
 
@@ -274,7 +274,7 @@ Check that the ZEN35 device and all scene entities are assigned to the *same* ar
 3. Check that at least one scene entity in the ZEN35's area has a `scheduledEvent_id` attribute — visible in **Developer Tools → States** by clicking the scene entity.
 
 **LEDs show wrong colors after HA restart**
-The blueprint re-applies LED colors and turns button LEDs off on every HA start and automation reload. If colors look wrong, verify the `led_theme` input in the automation, then reload the automation via **Settings → Automations** → the automation's three-dot menu → **Reload**.
+The blueprint re-applies LED colors and turns button LEDs off on every HA start. If colors look wrong, verify the `led_theme` input in the automation, then run it via **Settings → Automations** → the automation's three-dot menu → **Run actions**.
 
 **Scene not activating on button press**
 1. In **Developer Tools → States**, confirm the scene entity has the correct area and label assigned.
@@ -289,7 +289,7 @@ Run this after deploying to a real ZEN35. Open **Developer Tools → States** in
 
 ### 1. Startup Colors
 
-Save (or reload) the automation and check that the LEDs immediately update to your chosen theme — no button press required.
+Save the automation, choose **Run actions** from its three-dot menu, and check that the LEDs update to your chosen theme — no button press required.
 
 | Theme | Expected |
 |-------|----------|

@@ -1,0 +1,283 @@
+blueprint:
+  name: Zooz ZEN35 → PowerView (Auto-Configuring)
+  description: >
+    Auto-configure ZEN35 switches to control Hunter Douglas PowerView blinds
+    via scenes. Uses area + labels for zero manual entity selection.
+    Big button controls load; Buttons 1–3 activate scenes (fully open,
+    partially open, fully close); Button 4 toggles the room's PowerView
+    schedule switches (put each schedule switch in its room's area).
+    LEDs: active scene button stays on, others off. Assign labels, put ZEN35
+    and entities in the same area, and the blueprint discovers them.
+  domain: automation
+  homeassistant:
+    min_version: "2023.6.0"
+
+  input:
+    zen35_device:
+      name: ZEN35 Switch
+      description: Select the Zooz ZEN35 in the room with the blinds.
+      selector:
+        device:
+          filter:
+            - integration: zwave_js
+              manufacturer: Zooz
+              model: ZEN35
+
+    label_fully_open:
+      name: Label for "fully open" scenes
+      description: >
+        Label you attach to PowerView scenes that fully open shades.
+        HA bug: dots in label names are stored as underscores (e.g. "powerview.scenes.open"
+        becomes "powerview_scenes_open"). If the selector shows "Unknown item", open the
+        dropdown and re-select the label to pick up the correct ID.
+      default: powerview_scenes_open
+      selector:
+        label:
+
+    label_partially_open:
+      name: Label for "partially open" scenes
+      description: >
+        Label for scenes that partially open shades.
+        HA bug: dots in label names are stored as underscores. If the selector shows
+        "Unknown item", open the dropdown and re-select the label to pick up the correct ID.
+      default: powerview_scenes_partially_open
+      selector:
+        label:
+
+    label_fully_close:
+      name: Label for "fully close" scenes
+      description: >
+        Label for scenes that fully close shades.
+        HA bug: dots in label names are stored as underscores. If the selector shows
+        "Unknown item", open the dropdown and re-select the label to pick up the correct ID.
+      default: powerview_scenes_closed
+      selector:
+        label:
+
+    led_theme:
+      name: LED Color Theme
+      description: Color scheme for the scene button LEDs.
+      default: default
+      selector:
+        select:
+          options:
+            - label: "Default (buttons 1–3 white, button 4 red)"
+              value: default
+            - label: "Rainbow (load pink, button 1 blue, 2 green, 3 yellow, button 4 red)"
+              value: rainbow
+
+    confirm_timeout:
+      name: Confirm Timeout
+      description: >
+        How long (in seconds) the active LED stays lit after a button press,
+        then turns off. Set to 0 to keep the LED on permanently (persistent mode).
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: seconds
+
+mode: restart
+
+variables:
+  device_id: !input zen35_device
+  label_fully_open: !input label_fully_open
+  label_partially_open: !input label_partially_open
+  label_fully_close: !input label_fully_close
+  led_theme: !input led_theme
+  confirm_timeout: !input confirm_timeout
+
+trigger:
+  - platform: event
+    event_type: zwave_js_value_notification
+    event_data:
+      # Match stable Z-Wave ids, not Z-Wave JS display names, which can be renamed.
+      command_class: 91  # Central Scene
+      device_id: !input zen35_device
+    id: button_press
+  # LED settings live in the ZEN35 and survive reloads, so re-apply them only on an
+  # HA start. Saving any automation reloads them all, which used to rewrite every
+  # ZEN35's LEDs. After changing this automation's theme, use "Run actions" instead.
+  - platform: homeassistant
+    event: start
+    id: init
+
+action:
+  - variables:
+      # Scene number from property_key ("001".."005"); the event's label is a display name
+      # that Z-Wave JS renamed from "Scene 00N" to "Button N" in v15.32.2.
+      scene_id: "{{ trigger.event.data.get('property_key') | int(0) if trigger.get('id') == 'button_press' else 0 }}"
+      # Key attribute as the Z-Wave value: 0 = key pressed once (value_raw, not the "KeyPressed" label).
+      scene_value: "{{ trigger.event.data.get('value_raw', -1) if trigger.get('id') == 'button_press' else -1 }}"
+      area_id: "{{ device_attr(device_id, 'area_id') }}"
+      area_ents: "{{ area_entities(area_id) if area_id else [] }}"
+      # Scene entities per button (1–3): labelled scenes in this area
+      button_scenes:
+        1: "{{ label_entities(label_fully_open) | select('in', area_ents) | list }}"
+        2: "{{ label_entities(label_partially_open) | select('in', area_ents) | list }}"
+        3: "{{ label_entities(label_fully_close) | select('in', area_ents) | list }}"
+      # LED colors per config parameter: 6 = load, 7–9 = buttons 1–3, 10 = button 4 (always red = 3)
+      led_colors:
+        6: "{{ 4 if led_theme == 'rainbow' else 0 }}"
+        7: "{{ 1 if led_theme == 'rainbow' else 0 }}"
+        8: "{{ 2 if led_theme == 'rainbow' else 0 }}"
+        9: "{{ 5 if led_theme == 'rainbow' else 0 }}"
+        10: 3
+      # In rainbow persistent mode all scene LEDs stay ON continuously.
+      rainbow_persistent: "{{ led_theme == 'rainbow' and confirm_timeout == 0 }}"
+      # LED on/off value for a scene button that is not the active one
+      idle_led: "{{ 3 if rainbow_persistent else 2 }}"
+      # PowerView schedule switches assigned to this area
+      room_schedules: >
+        {{ integration_entities('hunterdouglas_powerview') | select('match', 'switch[.]')
+           | select('in', area_ents) | list }}
+      schedules_on: >
+        {{ room_schedules | length > 0 and
+           room_schedules | reject('is_state', 'on') | list | length == 0 }}
+
+  - choose:
+      # Initialization: apply theme colors and LED states.
+      # HA start, or "Run actions" (a manual run has no trigger platform)
+      - conditions: "{{ trigger.get('id') == 'init' or trigger.get('platform') is none }}"
+        sequence:
+          - repeat:
+              for_each: [6, 7, 8, 9, 10]
+              sequence:
+                - service: zwave_js.set_config_parameter
+                  target:
+                    device_id: "{{ device_id }}"
+                  data:
+                    parameter: "{{ repeat.item }}"
+                    value: "{{ led_colors[repeat.item] }}"
+          # In rainbow persistent mode, start all scene LEDs ON; otherwise OFF.
+          - repeat:
+              for_each: [2, 3, 4]
+              sequence:
+                - service: zwave_js.set_config_parameter
+                  target:
+                    device_id: "{{ device_id }}"
+                  data:
+                    parameter: "{{ repeat.item }}"
+                    value: "{{ idle_led }}"
+          - if: "{{ room_schedules | length > 0 }}"
+            then:
+              - service: zwave_js.set_config_parameter
+                target:
+                  device_id: "{{ device_id }}"
+                data:
+                  parameter: 5
+                  value: "{{ 2 if (confirm_timeout > 0 or schedules_on) else 3 }}"
+
+      # Buttons 1–3 (scenes 1–3) – Fully open, partially open, fully close
+      - conditions:
+          - "{{ scene_id in [1, 2, 3] }}"
+          - "{{ scene_value == 0 }}"
+          - "{{ button_scenes[scene_id] | length > 0 }}"
+        sequence:
+          - service: scene.turn_on
+            target:
+              entity_id: "{{ button_scenes[scene_id] }}"
+          - service: zwave_js.set_config_parameter
+            target:
+              device_id: "{{ device_id }}"
+            data:
+              parameter: "{{ scene_id + 6 }}"
+              value: "{{ led_colors[scene_id + 6] }}"
+          # Button N's LED on/off is parameter N + 1: active one ON, the others idle.
+          - repeat:
+              for_each: [2, 3, 4]
+              sequence:
+                - service: zwave_js.set_config_parameter
+                  target:
+                    device_id: "{{ device_id }}"
+                  data:
+                    parameter: "{{ repeat.item }}"
+                    value: "{{ 3 if repeat.item == scene_id + 1 else idle_led }}"
+          - if: "{{ confirm_timeout > 0 }}"
+            then:
+              - service: zwave_js.set_config_parameter
+                target:
+                  device_id: "{{ device_id }}"
+                data:
+                  parameter: 5
+                  value: 2
+              - delay:
+                  seconds: "{{ confirm_timeout }}"
+              - service: zwave_js.set_config_parameter
+                target:
+                  device_id: "{{ device_id }}"
+                data:
+                  parameter: "{{ scene_id + 1 }}"
+                  value: 2
+
+      # Load button (scene 5) – Confirm-mode LED flash only
+      - conditions:
+          - "{{ scene_id == 5 }}"
+          - "{{ scene_value == 0 }}"
+          - "{{ confirm_timeout > 0 }}"
+        sequence:
+          - service: zwave_js.set_config_parameter
+            target:
+              device_id: "{{ device_id }}"
+            data:
+              parameter: 5
+              value: 2
+          - service: zwave_js.set_config_parameter
+            target:
+              device_id: "{{ device_id }}"
+            data:
+              parameter: 1
+              value: 3
+          - delay:
+              seconds: "{{ confirm_timeout }}"
+          - service: zwave_js.set_config_parameter
+            target:
+              device_id: "{{ device_id }}"
+            data:
+              parameter: 1
+              value: 2
+
+      # Button 4 (scene 4) – Toggle the room's PowerView schedule switches
+      - conditions:
+          - "{{ scene_id == 4 }}"
+          - "{{ scene_value == 0 }}"
+          - "{{ room_schedules | length > 0 }}"
+        sequence:
+          - variables:
+              new_opted_in: "{{ not schedules_on }}"
+          - service: "switch.turn_{{ 'on' if new_opted_in else 'off' }}"
+            target:
+              entity_id: "{{ room_schedules }}"
+          - repeat:
+              for_each: [2, 3, 4]
+              sequence:
+                - service: zwave_js.set_config_parameter
+                  target:
+                    device_id: "{{ device_id }}"
+                  data:
+                    parameter: "{{ repeat.item }}"
+                    value: "{{ idle_led }}"
+          # In confirm mode, blink white when opting in; otherwise use red theme color
+          - service: zwave_js.set_config_parameter
+            target:
+              device_id: "{{ device_id }}"
+            data:
+              parameter: 10
+              value: "{{ 0 if (confirm_timeout > 0 and new_opted_in) else 3 }}"
+          - service: zwave_js.set_config_parameter
+            target:
+              device_id: "{{ device_id }}"
+            data:
+              parameter: 5
+              value: "{{ 2 if (confirm_timeout == 0 and new_opted_in) else 3 }}"
+          - if: "{{ confirm_timeout > 0 }}"
+            then:
+              - delay:
+                  seconds: "{{ confirm_timeout }}"
+              - service: zwave_js.set_config_parameter
+                target:
+                  device_id: "{{ device_id }}"
+                data:
+                  parameter: 5
+                  value: 2
