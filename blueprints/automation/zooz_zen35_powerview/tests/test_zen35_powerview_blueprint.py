@@ -7,6 +7,10 @@ runs a real HTTP server so the real ``hunterdouglas_powerview`` integration,
 ``rest_command``, and the REST sensor all exercise their full network stack;
 tests assert on hub state (scene activations, scheduled event toggles) directly.
 """
+import copy
+from datetime import timedelta
+from unittest.mock import patch
+
 import pytest
 from homeassistant.core import CoreState
 from homeassistant.helpers import area_registry as ar
@@ -702,24 +706,78 @@ async def test_init_led4_always_off_in_confirm_mode(
         "LED4 must be OFF after init in confirm mode, even when events are disabled"
 
 
+async def _reload_automations(hass, *configs):
+    """Reload automations from the given configs, as saving one in the UI does."""
+    with patch(
+        "homeassistant.config.load_yaml_config_file",
+        return_value={"automation": list(configs)},
+    ):
+        await hass.services.async_call("automation", "reload", blocking=True)
+    await hass.async_block_till_done()
+
+
 async def test_automation_reload_does_not_rewrite_leds(
     hass,
     hass_topology,
     load_blueprint,
     sim_zen35,
+    freezer,
 ):
-    """Saving any automation reloads them all; that must not rewrite ZEN35 LED settings.
+    """Saving another automation reloads them all; that must not rewrite this ZEN35's LEDs.
 
     The settings live in the ZEN35 and survive a reload. Rewriting them on every
-    reload made every ZEN35 in the house flash each time an automation was saved.
+    reload made every ZEN35 in the house flash each time any automation was saved.
     """
     topology = hass_topology
-    await load_blueprint(topology.zen35_device, topology.labels)
+    config = await load_blueprint(topology.zen35_device, topology.labels)
+    freezer.tick(timedelta(minutes=5))
 
-    hass.bus.async_fire("automation_reloaded")
-    await hass.async_block_till_done()
+    # Reload with this automation unchanged and another automation added.
+    other = {
+        "id": "other_automation",
+        "triggers": [{"trigger": "event", "event_type": "unrelated"}],
+        "actions": [],
+    }
+    await _reload_automations(hass, config, other)
 
-    assert sim_zen35.total_calls == 0, "automation_reloaded must not write ZEN35 parameters"
+    assert sim_zen35.total_calls == 0, "an unrelated reload must not write ZEN35 parameters"
+
+
+async def test_theme_change_is_applied_on_save(
+    hass,
+    hass_topology,
+    load_blueprint,
+    sim_zen35,
+    freezer,
+):
+    """Changing this automation's LED theme re-applies the LEDs when it is saved.
+
+    A changed automation is re-created on reload, so its init runs at once; the
+    switch never keeps the old theme while the automation says the new one.
+    """
+    topology = hass_topology
+    device_id = topology.zen35_device.id
+    config = await load_blueprint(topology.zen35_device, topology.labels)
+    freezer.tick(timedelta(minutes=5))
+
+    changed = copy.deepcopy(config)
+    changed["use_blueprint"]["input"]["led_theme"] = "rainbow"
+    await _reload_automations(hass, changed)
+
+    expected = {
+        ZEN35Param.LOAD_COLOR: LEDColor.MAGENTA,
+        ZEN35Param.LED1_COLOR: LEDColor.BLUE,
+        ZEN35Param.LED2_COLOR: LEDColor.GREEN,
+        ZEN35Param.LED3_COLOR: LEDColor.YELLOW,
+        ZEN35Param.LED4_COLOR: LEDColor.RED,
+        # rainbow + persistent: scene LEDs on
+        ZEN35Param.LED1_MODE: LEDState.ON,
+        ZEN35Param.LED2_MODE: LEDState.ON,
+        ZEN35Param.LED3_MODE: LEDState.ON,
+    }
+    for param, value in expected.items():
+        got = sim_zen35.get_param(device_id, param)
+        assert got == value, f"after theme change: param {param} expected {value}, got {got}"
 
 
 # ---------------------------------------------------------------------------
